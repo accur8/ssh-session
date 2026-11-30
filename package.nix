@@ -9,7 +9,7 @@
 }:
 python3.pkgs.buildPythonApplication {
   pname = "ssh-session";
-  version = "1.0.12";
+  version = "1.0.13";
   pyproject = true;
   src = lib.fileset.toSource {
     root = ./.;

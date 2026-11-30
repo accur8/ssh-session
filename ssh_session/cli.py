@@ -31,6 +31,7 @@ import click
 from click.core import ParameterSource
 
 from . import accountca
+from . import agent
 from . import gitkey as gk
 from . import session as s
 from . import tools as t
@@ -99,6 +100,14 @@ def sync_tools(no_tools: bool) -> None:
 @click.option("--no-tools", is_flag=True, help="Do not bring the managed checkouts up to date after loading the git key.")
 @click.pass_context
 def main(ctx, roles, hours, strict, ca, hosts, remote_user, key, no_git, no_tools):
+    # Before anything is loaded or listed, and for every subcommand: the agent ssh itself will use.
+    try:
+        note = agent.use_ssh_agent()
+    except agent.AgentError as e:
+        click.echo(f"ssh-session: {e}", err=True)
+        sys.exit(1)
+    if note:
+        click.echo(note, err=True)
     if ctx.invoked_subcommand is not None:
         return
     try:

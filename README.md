@@ -99,6 +99,11 @@ That loads a short-lived certificate (and, on a Mac with one, the git key) into
 your ssh-agent. When it expires, run it again. `ssh-session status` shows what
 you hold and for how long.
 
+Which agent: the one ssh itself will use. Where `~/.ssh/config` names one
+(`IdentityAgent`), every ssh-session run goes to that agent whatever
+`SSH_AUTH_SOCK` the shell inherited, and says so when the two differ; if no
+agent answers there, the run stops before anything is signed.
+
 ### Windows (WSL)
 
 - WSL cannot see a USB device until Windows hands it over. For a YubiKey,
