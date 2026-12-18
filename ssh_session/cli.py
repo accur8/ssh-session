@@ -6,6 +6,7 @@
     ssh-session status           what the agent holds, and until when
     ssh-session gitkey load      the git key alone into the agent (no YubiKey)
     ssh-session gitkey enroll    make this machine's git key, once
+    ssh-session gitkey adopt H   hold H's git-key passphrase here, once, so --host H loads H's git key
     ssh-session --host H         a session for another machine: into its agent if it opted in, else a certificate file (YubiKey)
     ssh-session --host local --host H1 --host H2
                                  one role for several machines (local = this one): one PIN, a touch each
@@ -18,7 +19,9 @@ key (~/.ssh/id_ed25519, id_ecdsa or id_rsa, the first that exists). Either way
 the git key is loaded for the same hours. With the git key loaded, every run
 then brings the managed checkouts up to date: the internal tools in private
 repositories, each cloned once under ~/code/accur8 and connected by its own
-install script (ssh-session tools).
+install script (ssh-session tools). A --host machine that opted in to pushed
+sessions gets its own git key loaded into its agent too, with the passphrase
+this machine holds for it (ssh-session gitkey adopt).
 """
 from __future__ import annotations
 
@@ -76,6 +79,15 @@ def load_git_key(hours: int, no_git: bool) -> None:
         return
     gk.load(gk.DEFAULT_KEY, hours, gk.KeychainStore(), STATE_DIR)
     click.echo(f"git key loaded for {hours}h")
+
+
+def load_remote_git_key(host: str, remote_user: str, hours: int, no_git: bool) -> None:
+    """HOST's own git key into HOST's agent; a host that did not opt in is passed over quietly."""
+    if no_git:
+        return
+    line = gk.load_remote(host, remote_user, hours, gk.KeychainStore())
+    if line:
+        click.echo(line)
 
 
 def sync_tools(no_tools: bool) -> None:
@@ -137,6 +149,13 @@ def main(ctx, roles, hours, strict, ca, hosts, remote_user, key, no_git, no_tool
             if s.LOCAL in hosts:
                 load_git_key(hours or 2, no_git)
                 sync_tools(no_tools)
+            for h in hosts:
+                if h != s.LOCAL and h not in failed:
+                    try:
+                        load_remote_git_key(h, remote_user, hours or 2, no_git)
+                    except gk.GitKeyError as e:
+                        click.echo(f"ssh-session: {h}: {e}", err=True)
+                        failed.append(h)
             if failed:
                 raise s.SessionError(f"no session on {', '.join(failed)}; the others have theirs")
             return
@@ -147,6 +166,7 @@ def main(ctx, roles, hours, strict, ca, hosts, remote_user, key, no_git, no_tool
             # an explicit --key asks for that key file, so only the default looks for the marker
             if not explicit_key and s.target_takes_agent(host, remote_user):
                 s.mint_remote_agent(host, remote_user, roles[0], hours=hours or 2, strict=strict, ca=ca, user=user, state_dir=STATE_DIR)
+                load_remote_git_key(host, remote_user, hours or 2, no_git)
                 return
             s.mint_remote(host, remote_user, key, roles[0], hours=hours or 2, strict=strict, ca=ca, user=user, state_dir=STATE_DIR)
             return
@@ -206,6 +226,24 @@ def load(hours):
         click.echo(f"ssh-session: {e}", err=True)
         sys.exit(1)
     click.echo(f"git key loaded for {hours}h")
+
+
+@gitkey.command(context_settings=HELP)
+@click.argument("host")
+@click.option("--user", "remote_user", default=os.environ.get("USER", "unknown"), show_default="you", help="Account on HOST.")
+def adopt(host, remote_user):
+    """Hold HOST's git-key passphrase on this machine, once, so every
+    ssh-session --host HOST loads HOST's git key into HOST's agent. HOST is a
+    Mac with a git key (ssh-session gitkey enroll there): the passphrase is read
+    from HOST's login Keychain over ssh, which asks for HOST's login password
+    when that Keychain is locked, and kept in this machine's Keychain. The key
+    file stays on HOST."""
+    try:
+        ident = gk.adopt(host, remote_user, gk.KeychainStore())
+    except gk.GitKeyError as e:
+        click.echo(f"ssh-session: {e}", err=True)
+        sys.exit(1)
+    click.echo(f"this machine now holds the passphrase for {ident}'s git key; ssh-session --host {host} loads it there")
 
 
 @main.command(context_settings=HELP)
