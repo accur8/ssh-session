@@ -204,7 +204,7 @@ def test_gitkey_load_without_a_key_says_so(monkeypatch, tmp_path):
     assert r.exit_code == 1 and "ssh-session gitkey enroll" in r.output
 
 
-def test_several_hosts_go_to_one_signing_with_one_role(monkeypatch, tmp_path):
+def test_several_hosts_go_to_one_signing_with_one_role(monkeypatch, tmp_path, no_remote_git_key):
     plugged(monkeypatch, {"111": tmp_path / "ca111"}, ["111"])
     calls = []
     monkeypatch.setattr(s, "mint_several", lambda hosts, remote_user, role, **kw: calls.append((hosts, role, kw)) or [])
@@ -214,6 +214,10 @@ def test_several_hosts_go_to_one_signing_with_one_role(monkeypatch, tmp_path):
     (hosts, role, kw), = calls
     assert hosts == ("local", "oak", "thalassa") and role == "root"
     assert kw["hours"] == 18 and kw["key"] is None and kw["ca"] == tmp_path / "ca111"
+    assert [(h, hours) for h, _, hours, _ in no_remote_git_key] == [("oak", 18), ("thalassa", 18)]
+    no_remote_git_key.clear()
+    r = CliRunner().invoke(cli.main, ["--role", "root", "--no-git", "--host", "oak", "--host", "thalassa"])
+    assert r.exit_code == 0 and no_remote_git_key == []
     r = CliRunner().invoke(cli.main, ["--role", "root", "--role", "dev", "--host", "oak", "--host", "thalassa"])
     assert r.exit_code == 1 and "one --role for several hosts" in r.output
 

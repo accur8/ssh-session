@@ -197,7 +197,7 @@ def push_target(tmp_path, monkeypatch):
     fake.mkdir()
     (fake / "ssh").write_text(
         '#!/bin/sh\n'
-        'while [ $# -gt 0 ]; do case "$1" in -T) shift;; -o) shift 2;; *) break;; esac; done\n'
+        'while [ $# -gt 0 ]; do case "$1" in -T|-t) shift;; -o) shift 2;; *) break;; esac; done\n'
         'shift\n'
         'cd "$HOME"\n'
         'exec bash -c "$*"\n')
@@ -412,3 +412,85 @@ def test_a_host_that_refuses_the_new_session_too_is_reported(push_target, monkey
     assert failed == ["box"]
     assert [c.principals for c in s.agent_certificates()] == [("tester-dev",)]
     assert list(state.glob("several.*")) == []
+
+
+def _ident() -> str:
+    return subprocess.run(["bash", "-c", 'echo "$(id -un)@$(hostname | cut -d. -f1)"'],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def git_target(push_target):
+    """push_target opted in, with a git key; the passphrase in a store standing for the signing machine's Keychain."""
+    home, *_ = push_target
+    (home / ".config/ssh-session").mkdir(parents=True)
+    (home / ".config/ssh-session/agent-target").touch()
+    there = gk.DictStore()
+    key = home / gk.REMOTE_KEY
+    gk.enroll(key, there, "tester git")
+    here = gk.DictStore()
+    here.set(gk.remote_account(_ident()), there.get(gk.account_for(key)))
+    return home, key, here
+
+
+def _in_agent(key: Path) -> bool:
+    want = " ".join(key.with_suffix(".pub").read_text().split()[:2])
+    return want in subprocess.run(["ssh-add", "-L"], capture_output=True, text=True).stdout
+
+
+@needs_openssh
+def test_a_targets_git_key_loads_with_the_passphrase_held_here(git_target):
+    home, key, here = git_target
+    assert gk.load_remote("box", "tester", 1, here) == "git key loaded into box's agent for 1h"
+    assert _in_agent(key)
+    assert list((home / ".ssh").glob(".gitkey-load.*")) == []
+
+
+@needs_openssh
+def test_a_target_whose_passphrase_is_not_held_here_says_adopt(git_target):
+    _, key, _ = git_target
+    line = gk.load_remote("box", "tester", 1, gk.DictStore())
+    assert "ssh-session gitkey adopt box" in line and not _in_agent(key)
+
+
+@needs_openssh
+def test_a_wrong_passphrase_is_an_error(git_target):
+    _, key, _ = git_target
+    wrong = gk.DictStore()
+    wrong.set(gk.remote_account(_ident()), "WRONG")
+    with pytest.raises(gk.GitKeyError, match="did not load"):
+        gk.load_remote("box", "tester", 1, wrong)
+    assert not _in_agent(key)
+
+
+@needs_openssh
+def test_a_target_without_the_marker_or_a_key_is_passed_over(push_target):
+    home, *_ = push_target
+    assert gk.load_remote("box", "tester", 1, gk.DictStore()) is None
+    (home / ".config/ssh-session").mkdir(parents=True)
+    (home / ".config/ssh-session/agent-target").touch()
+    assert "none on box" in gk.load_remote("box", "tester", 1, gk.DictStore())
+
+
+@needs_openssh
+def test_adopt_unlocks_and_copies_the_passphrase_from_the_targets_keychain(push_target, tmp_path, capfd):
+    home, *_ = push_target
+    (home / ".ssh/id_ed25519_git").write_text("x")
+    (tmp_path / "bin/security").write_text(
+        '#!/bin/sh\n'
+        'unlocked="$HOME/unlocked"\n'
+        'case "$1" in\n'
+        '  unlock-keychain) echo "password to unlock: "; touch "$unlocked";;\n'
+        '  find-generic-password) [ -e "$unlocked" ] || exit 36; echo THEPASSPHRASE;;\n'
+        'esac\n')
+    (tmp_path / "bin/security").chmod(0o755)
+    here = gk.DictStore()
+    assert gk.adopt("box", "tester", here) == _ident()
+    assert here.get(gk.remote_account(_ident())) == "THEPASSPHRASE"
+    out = capfd.readouterr().out
+    assert "password to unlock" in out and "THEPASSPHRASE" not in out
+
+
+def test_the_git_key_scripts_survive_a_single_quoted_login_shell():
+    for script in (gk.REMOTE_LOAD_SCRIPT, gk.REMOTE_ADOPT_SCRIPT):
+        assert "'" not in script and "\\" not in script

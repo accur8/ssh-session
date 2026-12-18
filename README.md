@@ -8,6 +8,7 @@ the git key, loaded into the ssh-agent.
     ssh-session status           what the agent holds, and until when
     ssh-session gitkey load      the git key alone into the agent (no YubiKey)
     ssh-session gitkey enroll    make this machine's git key, once
+    ssh-session gitkey adopt H   hold H's git-key passphrase here, once, so --host H loads H's git key
     ssh-session --host H         a session for another machine: into its agent if it opted in, else a certificate file (YubiKey)
     ssh-session --host local --host H1 --host H2
                                  one role for several machines (local = this one): one PIN, a touch each
@@ -150,6 +151,25 @@ bits nobody types, kept in the macOS login Keychain; outside the agent's
 window the file is inert. `ssh-session gitkey enroll` makes it and prints the
 public key to add to the git hosts. `ssh-session gitkey load` loads it on its
 own; `ssh-add` on the file cannot work, because nobody knows the passphrase.
+
+### The git key of a machine you push sessions to
+
+A Mac you reach with `--host` and nobody sits at (thalassa) keeps its login
+Keychain locked over ssh, so it cannot unlock its own git key. The machine
+with the YubiKey holds that passphrase instead. Once, from the YubiKey machine:
+
+    ssh-session gitkey adopt thalassa
+
+That reads thalassa's git-key passphrase from thalassa's Keychain over ssh
+(asking for thalassa's login password when that Keychain is locked) and keeps
+it in this machine's Keychain. From then on every `ssh-session --host thalassa`
+(alone or among several `--host`s) also sends the passphrase over the ssh
+connection to `ssh-add` on thalassa, for the session's hours. The key file
+stays on thalassa, and the passphrase is never written to disk on either
+machine. Only a machine that opted in to pushed sessions (the agent-target
+marker) takes its git key; one with no git key, or whose passphrase this
+machine does not hold, gets the session alone and the run says so. `--no-git`
+skips it.
 
 ## Managed checkouts
 
