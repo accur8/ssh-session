@@ -122,11 +122,14 @@ def enroll(key: Path, store: SecretStore, comment: str = "git") -> Path:
 
 def _askpass_script(state_dir: Path) -> Path:
     """A tiny helper ssh-add calls for the passphrase; it prints the value of an
-    environment variable, so the passphrase itself is never written to disk."""
+    environment variable, so the passphrase itself is never written to disk. It
+    answers once per load (the ASKED file): ssh-add asks again after a wrong
+    passphrase, forever."""
     state_dir.mkdir(parents=True, exist_ok=True)
     state_dir.chmod(0o700)
     p = state_dir / "gitkey-askpass"
-    body = '#!/bin/sh\nprintf "%s" "$SSH_SESSION_GITKEY_PASSPHRASE"\n'
+    body = ('#!/bin/sh\n[ -e "$SSH_SESSION_GITKEY_ASKED" ] && exit 1\ntouch "$SSH_SESSION_GITKEY_ASKED"\n'
+            'printf "%s" "$SSH_SESSION_GITKEY_PASSPHRASE"\n')
     if not p.exists() or p.read_text() != body:
         p.write_text(body)
         p.chmod(p.stat().st_mode | stat.S_IXUSR)
@@ -147,7 +150,9 @@ def load(key: Path, hours: int, store: SecretStore, state_dir: Path) -> None:
         "DISPLAY": env.get("DISPLAY", ":0"),
         "SSH_SESSION_GITKEY_PASSPHRASE": pw,
     })
-    r = subprocess.run(["ssh-add", "-q", "-t", f"{hours}H", str(key)], env=env, capture_output=True, text=True)
+    with tempfile.TemporaryDirectory(prefix="gitkey.", dir=state_dir) as d:
+        env["SSH_SESSION_GITKEY_ASKED"] = str(Path(d) / "asked")
+        r = subprocess.run(["ssh-add", "-q", "-t", f"{hours}H", str(key)], env=env, capture_output=True, text=True)
     if r.returncode != 0:
         raise GitKeyError(f"ssh-add failed: {r.stderr.strip()}")
 

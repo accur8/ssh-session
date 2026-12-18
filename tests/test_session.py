@@ -464,6 +464,16 @@ def test_a_wrong_passphrase_is_an_error(git_target):
 
 
 @needs_openssh
+def test_a_wrong_local_passphrase_is_an_error(git_target, tmp_path):
+    _, key, _ = git_target
+    wrong = gk.DictStore()
+    wrong.set(gk.account_for(key), "WRONG")
+    with pytest.raises(gk.GitKeyError, match="ssh-add failed"):
+        gk.load(key, 1, wrong, tmp_path / "state")
+    assert not _in_agent(key)
+
+
+@needs_openssh
 def test_a_target_without_the_marker_or_a_key_is_passed_over(push_target):
     home, *_ = push_target
     assert gk.load_remote("box", "tester", 1, gk.DictStore()) is None
