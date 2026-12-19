@@ -196,3 +196,20 @@ None of this fails the session. `--no-tools` skips it; `ssh-session tools` runs 
 
 They run in the package build (`nix build`): minting against a throwaway
 software CA and a stub account CA service, into a private ssh-agent.
+
+## Releasing
+
+1. Set the new version in `pyproject.toml` and `package.nix`, with the change and its tests, and run
+   `nix build`: the tests run in it.
+2. Land that on `main`, tag the landed commit `vX.Y.Z`, and push `main` and the tag.
+3. Set `TAG` in `install.sh` to the new tag, in a commit of its own, and push. The tag has to be there
+   first: from this push on, a new install builds that tag.
+4. Bump nix-pins, which puts ssh-session in every dev shell: in `a8/nix-pins` run
+   `nix flake update ssh-session`, check `nix build .#ssh-session`, commit `flake.lock` and push.
+5. Move the repos that pin nix-pins and carry ssh-session in their dev shell (godev, mesh and sync on
+   2026-12-18): `nix flake update nix-pins` in each, through that repo's own gate.
+
+A release is not done before steps 4 and 5. A dev shell puts its own ssh-session on PATH ahead of the
+installed one, so until then anyone working in that shell runs the old version and sees nothing that
+says so. On 2026-12-18 godev's shell still ran a version from before 1.0.11: it took
+`--host thalassa --host oak` as `--host oak` and signed one machine.
