@@ -71,7 +71,7 @@ def signer_line() -> str:
         return f"signer:  the admin CA on YubiKey {', '.join(enrolled)}"
     if serials:
         return (f"signer:  the account CA service ({accountca.SERVICE}); {no_handle(serials)}")
-    return f"signer:  the account CA service ({accountca.SERVICE}); no YubiKey is plugged in"
+    return f"signer:  the account CA service ({accountca.SERVICE}); {s.no_yubikey()}"
 
 
 def load_git_key(hours: int, no_git: bool) -> None:
@@ -127,7 +127,7 @@ def main(ctx, roles, hours, strict, ca, hosts, remote_user, key, no_git, no_tool
         if ca is None:
             if roles or strict or hosts:
                 serials = s.plugged_serials()
-                why = no_handle(serials) if serials else "no YubiKey is plugged in"
+                why = no_handle(serials) if serials else s.no_yubikey()
                 raise s.SessionError(f"--role, --strict and --host need the admin CA on a YubiKey: {why}")
             h = hours or accountca.DEFAULT_HOURS
             try:

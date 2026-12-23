@@ -155,6 +155,13 @@ def test_choose_ca_picks_the_plugged_in_enrolled_key(tmp_path):
             s.choose_ca(h, serials)
 
 
+def test_a_handle_comment_may_carry_a_label(tmp_path):
+    for name, comment in (("daily", "ada-yubikey-daily-111"), ("backup", "ada-yubikey-222")):
+        (tmp_path / f"id_ed25519_sk_accur8_{name}.pub").write_text(f"sk-ssh-ed25519@openssh.com AAAA {comment}\n")
+    assert s.ca_handles(tmp_path) == {"111": tmp_path / "id_ed25519_sk_accur8_daily",
+                                      "222": tmp_path / "id_ed25519_sk_accur8_backup"}
+
+
 @needs_openssh
 def test_a_new_session_retires_the_ones_it_covers(tmp_path, monkeypatch):
     sock_dir = Path(tempfile.mkdtemp(prefix="t0r", dir="/tmp"))
