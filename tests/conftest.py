@@ -6,7 +6,7 @@ import pytest
 
 from ssh_session import agent
 from ssh_session import gitkey
-from ssh_session import wsl
+from ssh_session import machine
 
 
 @pytest.fixture(autouse=True)
@@ -18,8 +18,8 @@ def no_machine_agent(monkeypatch, request):
 
 @pytest.fixture(autouse=True)
 def no_wsl(monkeypatch):
-    """The tests answer the same when run in WSL. tests/test_wsl.py turns it on, with stand-ins."""
-    monkeypatch.setattr(wsl, "is_wsl", lambda: False)
+    """The tests answer the same when run in WSL. tests/test_machine.py turns it on, with stand-ins."""
+    monkeypatch.setattr(machine, "is_wsl", lambda: False)
 
 
 @pytest.fixture(autouse=True)

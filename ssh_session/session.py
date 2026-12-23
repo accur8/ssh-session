@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from . import wsl
+from .machine import this_machine
 
 ROLES: tuple[str, ...] = ("dev", "prod", "root")
 BELOW: dict[str, tuple[str, ...]] = {"dev": (), "prod": ("dev",), "root": ("prod", "dev")}
@@ -97,26 +97,6 @@ def ca_handles(ssh_dir: Path = Path.home() / ".ssh") -> dict[str, Path]:
     return out
 
 
-def plugged_serials(run=subprocess.run) -> list[str]:
-    """The serials of the YubiKeys plugged in; in WSL, the ones Windows sees."""
-    ykman = "ykman"
-    if wsl.uses_windows():
-        if wsl.missing():
-            return []
-        ykman = wsl.ykman() or ykman
-    try:
-        r = run([ykman, "list", "--serials"], capture_output=True, text=True)
-    except OSError:
-        return []
-    return r.stdout.split() if r.returncode == 0 else []
-
-
-def no_yubikey() -> str:
-    """Why no YubiKey is there to sign, with what a WSL machine lacks to see one."""
-    lacks = wsl.missing()
-    return "no YubiKey is plugged in" + (f" ({lacks})" if lacks else "")
-
-
 def choose_ca(handles: dict[str, Path], serials: list[str]) -> Path:
     """The CA handle of the one plugged-in YubiKey that is an admin CA.
     Convention, no flag needed: whichever enrolled key is in the port signs."""
@@ -124,7 +104,7 @@ def choose_ca(handles: dict[str, Path], serials: list[str]) -> Path:
     if len(present) == 1:
         return present[0]
     if not serials:
-        raise SessionError(no_yubikey())
+        raise SessionError(this_machine().no_yubikey())
     if not present:
         raise SessionError(f"the plugged-in YubiKey ({', '.join(serials)}) is not an enrolled admin CA "
                            f"(enrolled: {', '.join(sorted(handles)) or 'none'})")
@@ -207,19 +187,9 @@ def sign_many(ca: Path, pubs: Sequence[Path], key_id: str, principals: str, hour
         ["ssh-keygen", "-q", "-s", str(ca), "-I", key_id, "-n", principals,
          "-V", f"+{hours}h", "-z", str(int(time.time())), *map(str, pubs)],
         capture=False,
-        env=wsl.signing_env(ca),
+        env=this_machine().signing_env(ca),
     )
     return [pub.with_name(pub.name[: -len(".pub")] + "-cert.pub") for pub in pubs]
-
-
-def _ask(ca: Path, touches: str = "touch it") -> str:
-    """What the person does now for a signature with CA. Windows' dialog comes
-    once per signature, with the PIN each time."""
-    if wsl.signs_through_windows(ca):
-        each = "" if touches in ("touch it", "touch it once") else " (one dialog per machine)"
-        return f"enter the YubiKey PIN in the Windows dialog, then touch it{each}"
-    once = "" if touches == "touch it" else " once"
-    return f"enter the YubiKey PIN{once}, then {touches}"
 
 
 def _stamp() -> str:
@@ -406,7 +376,7 @@ def _mint_one(dest: Destination, *, ca: Path, key_id: str, principals: str, hour
     tmp = _private_tmp(state_dir, prefix)
     try:
         dest.prepare(tmp, "key")
-        print(f"signing {prompt}: {_ask(ca)}", flush=True)
+        print(f"signing {prompt}: {this_machine().signing_steps(ca)}", flush=True)
         return dest.deliver(sign(ca, dest.pub, key_id, principals, hours))
     finally:
         dest.close()
@@ -470,7 +440,7 @@ def mint_remote_agent(host: str, remote_user: str, role: str, *, hours: int, str
     tmp = _private_tmp(state_dir, "remote.")
     try:
         dest.prepare(tmp, "key")
-        print(f"signing {role} ({principals}) for {dest.target}'s agent, {hours}h, with the admin CA: {_ask(ca)}", flush=True)
+        print(f"signing {role} ({principals}) for {dest.target}'s agent, {hours}h, with the admin CA: {this_machine().signing_steps(ca)}", flush=True)
         return dest.deliver(sign(ca, dest.pub, f"{dest.target_me} {stamp} {role} via {_me()}", principals, hours))
     finally:
         dest.close()
@@ -547,9 +517,8 @@ def _sign_together(hosts: Sequence[str], probed: dict[str, tuple[bool | None, st
             dests.append(dest)
             dest.prepare(tmp, f"key{i}")
         names = " ".join(d.target_me for d in dests)
-        touches = "touch it once" if len(dests) == 1 else f"touch it {len(dests)} times"
         print(f"signing {role} ({principals}) for {names}, {hours}h, with the admin CA: "
-              f"{_ask(ca, touches)}", flush=True)
+              f"{this_machine().signing_steps(ca, len(dests))}", flush=True)
         certs = sign_many(ca, [d.pub for d in dests], f"{_me()} {stamp} {role} for {names}", principals, hours)
         failed: list[str] = []
         for host, dest, cert in zip(hosts, dests, certs):
