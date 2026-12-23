@@ -107,12 +107,17 @@ agent answers there, the run stops before anything is signed.
 
 ### Windows (WSL)
 
-- WSL cannot see a USB device until Windows hands it over. For a YubiKey,
-  install [usbipd-win](https://github.com/dorssel/usbipd-win), then in an
-  administrator PowerShell: `usbipd list`, find the YubiKey's BUSID, and
-  `usbipd bind --busid BUSID` (once) and `usbipd attach --wsl --busid BUSID`
-  (after each replug or reboot). Without that, ssh-session acts as for a
-  developer.
+- The YubiKey stays plugged in to Windows, and ssh-session in WSL reaches it
+  there. Windows needs [YubiKey Manager](https://www.yubico.com/support/download/yubikey-manager/)
+  (its `ykman.exe` finds the key) and OpenSSH with `ssh-sk-helper.exe`, which
+  Windows' own OpenSSH 9.5 has (it signs). The admin CA handle files
+  (`id_ed25519_sk_accur8*`, with their `.pub`) go in WSL's `~/.ssh`.
+  `ssh-session status` says what is missing.
+- Windows asks for the PIN and the touch in its own dialog, which can open
+  behind other windows. With several `--host`s it asks once per machine, PIN
+  included. `SSH_SK_HELPER` picks another `ssh-sk-helper.exe`.
+- A YubiKey attached to WSL with [usbipd-win](https://github.com/dorssel/usbipd-win)
+  is used directly instead. ssh-session does not need it.
 - WSL gets no git key from ssh-session: its passphrase is kept in the macOS
   Keychain.
 

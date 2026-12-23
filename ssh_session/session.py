@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from .machine import this_machine
+
 ROLES: tuple[str, ...] = ("dev", "prod", "root")
 BELOW: dict[str, tuple[str, ...]] = {"dev": (), "prod": ("dev",), "root": ("prod", "dev")}
 DEFAULT_CA = Path.home() / ".ssh" / "id_ed25519_sk_accur8"
@@ -85,21 +87,14 @@ echo LOADED
 
 def ca_handles(ssh_dir: Path = Path.home() / ".ssh") -> dict[str, Path]:
     """Admin CA handles by YubiKey serial, read from each handle's public key
-    comment (<user>-yubikey-<serial>, written by the enrolment ceremony)."""
+    comment (<user>-yubikey-<serial>, or <user>-yubikey-<label>-<serial> as in
+    ada-yubikey-daily-111, written by the enrolment ceremony)."""
     out: dict[str, Path] = {}
     for pub in sorted(ssh_dir.glob("id_ed25519_sk_accur8*.pub")):
-        m = re.search(r"yubikey-(\d+)", " ".join(pub.read_text().split()[2:]))
+        m = re.search(r"yubikey-(?:[a-z]+-)?(\d+)", " ".join(pub.read_text().split()[2:]))
         if m:
             out[m.group(1)] = pub.with_suffix("")
     return out
-
-
-def plugged_serials(run=subprocess.run) -> list[str]:
-    try:
-        r = run(["ykman", "list", "--serials"], capture_output=True, text=True)
-    except FileNotFoundError:
-        return []
-    return r.stdout.split() if r.returncode == 0 else []
 
 
 def choose_ca(handles: dict[str, Path], serials: list[str]) -> Path:
@@ -109,7 +104,7 @@ def choose_ca(handles: dict[str, Path], serials: list[str]) -> Path:
     if len(present) == 1:
         return present[0]
     if not serials:
-        raise SessionError("no YubiKey is plugged in")
+        raise SessionError(this_machine().no_yubikey())
     if not present:
         raise SessionError(f"the plugged-in YubiKey ({', '.join(serials)}) is not an enrolled admin CA "
                            f"(enrolled: {', '.join(sorted(handles)) or 'none'})")
@@ -161,9 +156,10 @@ class Certificate:
         return int((self.valid_to - now).total_seconds() // 60)
 
 
-def _run(cmd: Sequence[str], *, input: bytes | None = None, capture: bool = True) -> subprocess.CompletedProcess:
+def _run(cmd: Sequence[str], *, input: bytes | None = None, capture: bool = True,
+         env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(list(cmd), input=input, check=True, capture_output=capture)
+        return subprocess.run(list(cmd), input=input, check=True, capture_output=capture, env=env)
     except FileNotFoundError as e:
         raise SessionError(f"{cmd[0]} not found on PATH: {e}") from e
     except subprocess.CalledProcessError as e:
@@ -191,6 +187,7 @@ def sign_many(ca: Path, pubs: Sequence[Path], key_id: str, principals: str, hour
         ["ssh-keygen", "-q", "-s", str(ca), "-I", key_id, "-n", principals,
          "-V", f"+{hours}h", "-z", str(int(time.time())), *map(str, pubs)],
         capture=False,
+        env=this_machine().signing_env(ca),
     )
     return [pub.with_name(pub.name[: -len(".pub")] + "-cert.pub") for pub in pubs]
 
@@ -379,7 +376,7 @@ def _mint_one(dest: Destination, *, ca: Path, key_id: str, principals: str, hour
     tmp = _private_tmp(state_dir, prefix)
     try:
         dest.prepare(tmp, "key")
-        print(f"signing {prompt}: enter the YubiKey PIN, then touch it", flush=True)
+        print(f"signing {prompt}: {this_machine().signing_steps(ca)}", flush=True)
         return dest.deliver(sign(ca, dest.pub, key_id, principals, hours))
     finally:
         dest.close()
@@ -443,7 +440,7 @@ def mint_remote_agent(host: str, remote_user: str, role: str, *, hours: int, str
     tmp = _private_tmp(state_dir, "remote.")
     try:
         dest.prepare(tmp, "key")
-        print(f"signing {role} ({principals}) for {dest.target}'s agent, {hours}h, with the admin CA: enter the YubiKey PIN, then touch it", flush=True)
+        print(f"signing {role} ({principals}) for {dest.target}'s agent, {hours}h, with the admin CA: {this_machine().signing_steps(ca)}", flush=True)
         return dest.deliver(sign(ca, dest.pub, f"{dest.target_me} {stamp} {role} via {_me()}", principals, hours))
     finally:
         dest.close()
@@ -520,9 +517,8 @@ def _sign_together(hosts: Sequence[str], probed: dict[str, tuple[bool | None, st
             dests.append(dest)
             dest.prepare(tmp, f"key{i}")
         names = " ".join(d.target_me for d in dests)
-        touches = "touch it once" if len(dests) == 1 else f"touch it {len(dests)} times"
         print(f"signing {role} ({principals}) for {names}, {hours}h, with the admin CA: "
-              f"enter the YubiKey PIN once, then {touches}", flush=True)
+              f"{this_machine().signing_steps(ca, len(dests))}", flush=True)
         certs = sign_many(ca, [d.pub for d in dests], f"{_me()} {stamp} {role} for {names}", principals, hours)
         failed: list[str] = []
         for host, dest, cert in zip(hosts, dests, certs):
