@@ -27,10 +27,14 @@ from typing import Callable
 class Tool:
     name: str  # the checkout's directory under the code root
     url: str   # where it is cloned from
+    was: str = ""  # the directory's name before a rename: a checkout there is used where it is
 
 
+# dev-kit was ticket-cli until 2026-12-26. A checkout made before then is not moved: Claude Code keeps
+# a folder's sessions, memory and permissions by its path, so moving it is the person's own step. The
+# tool's install puts a link dev-kit beside it. TASK-20261226-rename-ticket-cli-dev-kit
 TOOLS = (
-    Tool("ticket-cli", "git@git.accur8.net:a8/ticket-cli.git"),
+    Tool("dev-kit", "git@git.accur8.net:a8/dev-kit.git", was="ticket-cli"),
 )
 
 
@@ -48,12 +52,23 @@ def _out(r: subprocess.CompletedProcess) -> str:
     return lines[-1] if lines else f"exit {r.returncode}"
 
 
+def checkout(tool: Tool, root: Path) -> Path:
+    """Where the tool's checkout is: under its name, or under the name it had before a rename when
+    there is none there or only a link to that one. The install is run by the checkout's own path:
+    what it links and writes says that path, and would change back and forth with a link's."""
+    repo = root / tool.name
+    old = root / tool.was if tool.was else None
+    if old and (old / ".git").exists() and (repo.is_symlink() or not (repo / ".git").exists()):
+        return old
+    return repo
+
+
 def update(tool: Tool, root: Path) -> str:
     """Clone or fast-forward one tool's checkout. Answers one line saying what happened; raises
     ToolError when the checkout cannot be brought up to date (it is then left untouched)."""
-    repo = root / tool.name
+    repo = checkout(tool, root)
     if not (repo / ".git").exists():
-        if repo.exists():
+        if repo.exists() or repo.is_symlink():
             raise ToolError(f"{repo} exists and is not a git checkout")
         root.mkdir(parents=True, exist_ok=True)
         r = subprocess.run(["git", "clone", "--quiet", tool.url, str(repo)], capture_output=True, text=True, timeout=300)
@@ -81,7 +96,7 @@ def update(tool: Tool, root: Path) -> str:
 
 
 def install(tool: Tool, root: Path) -> str:
-    repo = root / tool.name
+    repo = checkout(tool, root)
     script = repo / "install"
     if not script.exists():
         return "no install script"
@@ -106,7 +121,7 @@ def sync(root: Path | None = None, tools: tuple[Tool, ...] = TOOLS, echo: Callab
         except (ToolError, subprocess.TimeoutExpired, OSError) as e:
             ok = False
             what = f"not updated: {e}"
-        if not (root / tool.name / ".git").exists():
+        if not (checkout(tool, root) / ".git").exists():
             echo(f"tool {tool.name}: {what}")
             continue
         # installed whether or not the update went through: the links point at the checkout as it is
