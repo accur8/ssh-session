@@ -122,3 +122,39 @@ def test_a_failing_install_is_reported(remote, tmp_path):
     lines: list[str] = []
     assert not t.sync(root, (tool_for(origin),), echo=lines.append)
     assert "install failed: SKIP  in the way" in lines[0]
+
+
+def test_a_checkout_under_the_name_before_a_rename_is_used_where_it_is(remote, tmp_path):
+    origin, work = remote
+    root = tmp_path / "code"
+    t.sync(root, (t.Tool("old", str(origin)),), echo=lambda _: None)
+    (work / "f").write_text("x")
+    git(work, "add", "f")
+    git(work, "commit", "--quiet", "-m", "two")
+    git(work, "push", "--quiet", "origin", "HEAD:master")
+    lines: list[str] = []
+    renamed = t.Tool("new", str(tmp_path / "not-there-yet.git"), was="old", was_url=str(origin))
+    assert t.sync(root, (renamed,), echo=lines.append)
+    assert "updated" in lines[0] and "installed" in lines[0]
+    assert (root / "old" / "f").exists() and not (root / "new").exists()  # not moved, not cloned again
+
+
+def test_a_link_under_the_new_name_to_the_old_checkout_is_the_checkout(remote, tmp_path):
+    origin, _ = remote
+    root = tmp_path / "code"
+    t.sync(root, (t.Tool("old", str(origin)),), echo=lambda _: None)
+    (root / "new").symlink_to("old")
+    lines: list[str] = []
+    assert t.sync(root, (t.Tool("new", str(origin), was="old"),), echo=lines.append)
+    assert "up to date" in lines[0]
+    assert (root / "new").is_symlink()
+
+
+def test_a_fresh_machine_clones_under_the_new_name_from_the_old_url_until_the_new_one_answers(remote, tmp_path):
+    origin, _ = remote
+    root = tmp_path / "code"
+    lines: list[str] = []
+    renamed = t.Tool("new", str(tmp_path / "not-there-yet.git"), was="old", was_url=str(origin))
+    assert t.sync(root, (renamed,), echo=lines.append)
+    assert (root / "new" / ".git").exists() and not (root / "old").exists()
+    assert "cloned into" in lines[0]
