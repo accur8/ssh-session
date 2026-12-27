@@ -133,28 +133,28 @@ def test_a_checkout_under_the_name_before_a_rename_is_used_where_it_is(remote, t
     git(work, "commit", "--quiet", "-m", "two")
     git(work, "push", "--quiet", "origin", "HEAD:master")
     lines: list[str] = []
-    renamed = t.Tool("new", str(tmp_path / "not-there-yet.git"), was="old", was_url=str(origin))
+    renamed = t.Tool("new", str(origin), was="old")
     assert t.sync(root, (renamed,), echo=lines.append)
     assert "updated" in lines[0] and "installed" in lines[0]
     assert (root / "old" / "f").exists() and not (root / "new").exists()  # not moved, not cloned again
 
 
-def test_a_link_under_the_new_name_to_the_old_checkout_is_the_checkout(remote, tmp_path):
-    origin, _ = remote
+def test_a_link_under_the_new_name_is_not_taken_for_the_checkout(remote, tmp_path):
+    origin, work = remote
+    (work / "install").write_text('#!/bin/sh\necho "link  from $(cd "$(dirname "$0")" && pwd)"\n')
+    git(work, "commit", "--quiet", "-am", "an install that says where it is run")
+    git(work, "push", "--quiet", "origin", "HEAD:master")
     root = tmp_path / "code"
     t.sync(root, (t.Tool("old", str(origin)),), echo=lambda _: None)
     (root / "new").symlink_to("old")
     lines: list[str] = []
     assert t.sync(root, (t.Tool("new", str(origin), was="old"),), echo=lines.append)
-    assert "up to date" in lines[0]
+    assert "up to date" in lines[0] and lines[0].endswith(f"link  from {root / 'old'}")
     assert (root / "new").is_symlink()
 
 
-def test_a_fresh_machine_clones_under_the_new_name_from_the_old_url_until_the_new_one_answers(remote, tmp_path):
+def test_a_new_machine_clones_under_the_new_name(remote, tmp_path):
     origin, _ = remote
     root = tmp_path / "code"
-    lines: list[str] = []
-    renamed = t.Tool("new", str(tmp_path / "not-there-yet.git"), was="old", was_url=str(origin))
-    assert t.sync(root, (renamed,), echo=lines.append)
+    assert t.sync(root, (t.Tool("new", str(origin), was="old"),), echo=lambda _: None)
     assert (root / "new" / ".git").exists() and not (root / "old").exists()
-    assert "cloned into" in lines[0]

@@ -27,15 +27,14 @@ from typing import Callable
 class Tool:
     name: str  # the checkout's directory under the code root
     url: str   # where it is cloned from
-    was: str = ""      # the directory's name before a rename: a checkout there is used where it is
-    was_url: str = ""  # the url before a rename: cloned from when `url` does not answer yet
+    was: str = ""  # the directory's name before a rename: a checkout there is used where it is
 
 
 # dev-kit was ticket-cli until 2026-12-26. A checkout made before then is not moved: Claude Code keeps
 # a folder's sessions, memory and permissions by its path, so moving it is the person's own step. The
 # tool's install puts a link dev-kit beside it. TASK-20261226-rename-ticket-cli-dev-kit
 TOOLS = (
-    Tool("dev-kit", "git@git.accur8.net:a8/dev-kit.git", was="ticket-cli", was_url="git@git.accur8.net:a8/ticket-cli.git"),
+    Tool("dev-kit", "git@git.accur8.net:a8/dev-kit.git", was="ticket-cli"),
 )
 
 
@@ -54,16 +53,14 @@ def _out(r: subprocess.CompletedProcess) -> str:
 
 
 def checkout(tool: Tool, root: Path) -> Path:
-    """Where the tool's checkout is: under its name, or, when there is none there, under the name it
-    had before a rename."""
+    """Where the tool's checkout is: under its name, or under the name it had before a rename when
+    there is none there or only a link to that one. The install is run by the checkout's own path:
+    what it links and writes says that path, and would change back and forth with a link's."""
     repo = root / tool.name
-    if not (repo / ".git").exists() and tool.was and (root / tool.was / ".git").exists():
-        return root / tool.was
+    old = root / tool.was if tool.was else None
+    if old and (old / ".git").exists() and (repo.is_symlink() or not (repo / ".git").exists()):
+        return old
     return repo
-
-
-def _clone(url: str, repo: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "clone", "--quiet", url, str(repo)], capture_output=True, text=True, timeout=300)
 
 
 def update(tool: Tool, root: Path) -> str:
@@ -74,9 +71,7 @@ def update(tool: Tool, root: Path) -> str:
         if repo.exists() or repo.is_symlink():
             raise ToolError(f"{repo} exists and is not a git checkout")
         root.mkdir(parents=True, exist_ok=True)
-        r = _clone(tool.url, repo)
-        if r.returncode != 0 and tool.was_url and not repo.exists():
-            r = _clone(tool.was_url, repo)
+        r = subprocess.run(["git", "clone", "--quiet", tool.url, str(repo)], capture_output=True, text=True, timeout=300)
         if r.returncode != 0:
             raise ToolError(f"clone of {tool.url} failed: {_out(r)}")
         return f"cloned into {repo}"
