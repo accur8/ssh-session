@@ -206,7 +206,7 @@ software CA and a stub account CA service, into a private ssh-agent.
    first: from this push on, a new install builds that tag.
 4. Give it to everyone: in `a8/dev-kit`, set the new tag in `flake.nix`, run `nix flake lock` and
    `tests/install-test.sh`, commit both files and push. Each `ssh-session` run updates that checkout
-   and runs its `install`, which builds the release and moves the link once the build has started.
+   and runs its `install`, which builds the release and moves the link once the build has answered `--help`.
    The new version is the one used from the run after.
 
 ssh-session is in no dev shell: there is one of it on a machine, the one at
