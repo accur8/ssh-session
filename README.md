@@ -204,12 +204,15 @@ software CA and a stub account CA service, into a private ssh-agent.
 2. Land that on `main`, tag the landed commit `vX.Y.Z`, and push `main` and the tag.
 3. Set `TAG` in `install.sh` to the new tag, in a commit of its own, and push. The tag has to be there
    first: from this push on, a new install builds that tag.
-4. Bump nix-pins, which puts ssh-session in every dev shell: in `a8/nix-pins` run
-   `nix flake update ssh-session`, check `nix build .#ssh-session`, commit `flake.lock` and push.
-5. Move the repos that pin nix-pins and carry ssh-session in their dev shell (godev, mesh and sync on
-   2026-12-18): `nix flake update nix-pins` in each, through that repo's own gate.
+4. Give it to everyone: in `a8/dev-kit`, set the new tag in `flake.nix`, run `nix flake lock` and
+   `tests/install-test.sh`, commit both files and push. Each `ssh-session` run updates that checkout
+   and runs its `install`, which builds the release and moves the link once the build has answered `--help`.
+   The new version is the one used from the run after.
 
-A release is not done before steps 4 and 5. A dev shell puts its own ssh-session on PATH ahead of the
-installed one, so until then anyone working in that shell runs the old version and sees nothing that
-says so. On 2026-12-18 godev's shell still ran a version from before 1.0.11: it took
-`--host thalassa --host oak` as `--host oak` and signed one machine.
+ssh-session is in no dev shell: there is one of it on a machine, the one at
+`~/.local/state/ssh-session/tool`. A dev shell with its own copy put that one first on PATH, and on
+2026-12-18 godev's still ran a version from before 1.0.11: it took `--host thalassa --host oak` as
+`--host oak` and signed one machine.
+
+When a release is broken so that it cannot fetch the next one, `install.sh TAG` with an earlier tag
+puts that one back. It needs only nix.
