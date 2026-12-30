@@ -38,6 +38,7 @@ from . import agent
 from . import gitkey as gk
 from . import session as s
 from . import tools as t
+from .machine import this_machine
 
 STATE_DIR = Path.home() / ".local" / "state" / "ssh-session"
 HELP = {"help_option_names": ["-h", "--help"]}
@@ -48,7 +49,7 @@ def yubikey_ca(ca: Path | None) -> Path | None:
     plugged in. Two enrolled keys plugged in at once is an error."""
     if ca:
         return ca
-    handles, serials = s.ca_handles(), s.plugged_serials()
+    handles, serials = s.ca_handles(), this_machine().plugged_serials()
     if not [n for n in serials if n in handles]:
         return None
     return s.choose_ca(handles, serials)
@@ -65,13 +66,13 @@ def no_handle(serials: list[str]) -> str:
 
 def signer_line() -> str:
     """Who would sign a session started now."""
-    handles, serials = s.ca_handles(), s.plugged_serials()
+    handles, serials = s.ca_handles(), this_machine().plugged_serials()
     enrolled = [n for n in serials if n in handles]
     if enrolled:
         return f"signer:  the admin CA on YubiKey {', '.join(enrolled)}"
     if serials:
         return (f"signer:  the account CA service ({accountca.SERVICE}); {no_handle(serials)}")
-    return f"signer:  the account CA service ({accountca.SERVICE}); no YubiKey is plugged in"
+    return f"signer:  the account CA service ({accountca.SERVICE}); {this_machine().no_yubikey()}"
 
 
 def load_git_key(hours: int, no_git: bool) -> None:
@@ -126,14 +127,14 @@ def main(ctx, roles, hours, strict, ca, hosts, remote_user, key, no_git, no_tool
         ca = yubikey_ca(ca)
         if ca is None:
             if roles or strict or hosts:
-                serials = s.plugged_serials()
-                why = no_handle(serials) if serials else "no YubiKey is plugged in"
+                serials = this_machine().plugged_serials()
+                why = no_handle(serials) if serials else this_machine().no_yubikey()
                 raise s.SessionError(f"--role, --strict and --host need the admin CA on a YubiKey: {why}")
             h = hours or accountca.DEFAULT_HOURS
             try:
                 accountca.mint(hours=h)
             except s.SessionError as e:
-                serials = s.plugged_serials()
+                serials = this_machine().plugged_serials()
                 raise s.SessionError(f"{e}\n  {no_handle(serials)}" if serials else str(e)) from e
             load_git_key(h, no_git)
             sync_tools(no_tools)

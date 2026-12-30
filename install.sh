@@ -60,7 +60,7 @@ else
 fi
 
 if grep -qi microsoft /proc/version 2>/dev/null; then
-  say "  WSL        a YubiKey is visible here only after it is attached from Windows (usbipd)"
+  say "  WSL        a YubiKey plugged in to Windows is used from here (needs YubiKey Manager on Windows; see the README)"
 fi
 
 say ""

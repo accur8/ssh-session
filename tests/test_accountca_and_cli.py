@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from ssh_session import machine
 from ssh_session import accountca, cli
 from ssh_session import session as s
 
@@ -126,7 +127,7 @@ def test_hours_are_bounded_for_the_account_ca(tmp_path):
 
 def plugged(monkeypatch, handles: dict, serials: list):
     monkeypatch.setattr(s, "ca_handles", lambda: handles)
-    monkeypatch.setattr(s, "plugged_serials", lambda: serials)
+    monkeypatch.setattr(machine.Machine, "plugged_serials", lambda self: serials)
 
 
 def test_an_enrolled_yubikey_plugged_in_signs(monkeypatch, tmp_path):
